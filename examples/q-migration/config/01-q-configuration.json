@@ -1,0 +1,228 @@
+{
+  "$schema": "https://raw.githubusercontent.com/aws/aws-toolkit-vscode/master/packages/amazonq/schemas/configuration.schema.json",
+  "comment": "Example Amazon Q Developer configuration for flow-mcp server",
+
+  "mcpServers": {
+    "flow-mcp": {
+      "comment": "Main MCP server - use either HTTP or STDIO (not both)",
+
+      "comment_http": "=== HTTP Configuration (Remote/OAuth) ===",
+      "type": "http",
+      "url": "https://mcp.internal.example.com/mcp",
+      "timeout": 60000,
+      "auth": {
+        "type": "oauth2",
+        "flow": "authorization_code",
+        "authorizationUrl": "https://auth.example.com/authorize",
+        "tokenUrl": "https://auth.example.com/token",
+        "scope": "flow.read flow.write",
+        "clientId": "${FLOW_MCP_CLIENT_ID}"
+      },
+
+      "comment_stdio": "=== STDIO Configuration (Local) ===",
+      "comment_stdio_command": "command: /usr/local/bin/flow-mcp",
+      "comment_stdio_args": ["--stdio"],
+      "comment_stdio_env": {
+        "LOG_LEVEL": "info",
+        "MEMORY_DB_PATH": "${workspaceFolder}/.swarm/memory.db"
+      }
+    }
+  },
+
+  "comment_tools": "=== Built-in Tool Configuration ===",
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "comment": "File read permissions",
+      "allowedPaths": [
+        "${workspaceFolder}/**",
+        "~/.gitconfig",
+        "~/.git-credentials"
+      ],
+      "deniedPaths": [
+        "~/.ssh/**",
+        "~/.aws/**",
+        "/etc/**",
+        "**/node_modules/**",
+        "**/.env*"
+      ],
+      "maxFileSize": 10485760,
+      "comment_maxFileSize": "10MB in bytes"
+    },
+
+    "fs_write": {
+      "comment": "File write permissions",
+      "allowedPaths": [
+        "${workspaceFolder}/**"
+      ],
+      "deniedPaths": [
+        "${workspaceFolder}/.git/**",
+        "${workspaceFolder}/node_modules/**",
+        "~/.ssh/**"
+      ],
+      "requireConfirmation": true,
+      "backupBeforeWrite": true
+    },
+
+    "execute_bash": {
+      "comment": "Shell command permissions",
+
+      "comment_allowed": "Explicitly allowed commands (regex supported)",
+      "allowedCommands": [
+        "git status",
+        "git diff .*",
+        "git log .*",
+        "git branch.*",
+        "git show .*",
+        "git rev-parse .*",
+        "git remote .*",
+        "npm ci",
+        "npm install --package-lock-only",
+        "npm test",
+        "npm run build",
+        "npm run lint",
+        "npm run typecheck",
+        "rg .*",
+        "fd .*",
+        "ls .*",
+        "cat .*",
+        "pwd"
+      ],
+
+      "comment_denied": "Explicitly denied commands (takes precedence)",
+      "deniedCommands": [
+        "git push .*",
+        "git push --force.*",
+        "git rebase .*",
+        "git reset --hard.*",
+        "rm -rf .*",
+        "sudo .*",
+        "curl .*",
+        "wget .*",
+        "npm publish.*"
+      ],
+
+      "comment_readonly": "Auto-allow read-only commands",
+      "autoAllowReadonly": true,
+
+      "comment_confirmation": "Require confirmation for writes",
+      "requireConfirmation": true,
+
+      "comment_timeout": "Command timeout in milliseconds",
+      "timeout": 30000,
+
+      "comment_env": "Allowed environment variables",
+      "allowedEnv": [
+        "PATH",
+        "HOME",
+        "USER",
+        "SHELL",
+        "TERM"
+      ]
+    }
+  },
+
+  "comment_prompts": "=== MCP Prompts Configuration ===",
+  "prompts": {
+    "comment": "Enable MCP prompts for common workflows",
+    "enabled": true,
+    "favorites": [
+      "@flow/implement_feature",
+      "@flow/fix_bug",
+      "@flow/review_code"
+    ]
+  },
+
+  "comment_monitoring": "=== Monitoring & Logging ===",
+  "monitoring": {
+    "enabled": true,
+    "logLevel": "info",
+    "logFile": "${workspaceFolder}/.amazonq/logs/flow-mcp.log",
+    "metrics": {
+      "enabled": true,
+      "exportPath": "${workspaceFolder}/.amazonq/metrics/"
+    }
+  },
+
+  "comment_security": "=== Security Settings ===",
+  "security": {
+    "comment": "Validate MCP server certificates",
+    "validateCertificates": true,
+
+    "comment": "Allowed MCP server hosts",
+    "allowedHosts": [
+      "mcp.internal.example.com",
+      "localhost"
+    ],
+
+    "comment": "Block suspicious operations",
+    "blockSuspiciousOperations": true,
+
+    "comment": "Require approval for sensitive operations",
+    "sensitiveOperations": {
+      "gitPush": "always",
+      "fileDelete": "always",
+      "networkAccess": "deny"
+    }
+  },
+
+  "comment_features": "=== Feature Flags ===",
+  "features": {
+    "mcpEnabled": true,
+    "autoCompletionsEnabled": true,
+    "inlineCompletionsEnabled": true,
+    "chatEnabled": true
+  },
+
+  "comment_workspace": "=== Workspace Settings ===",
+  "workspace": {
+    "excludePatterns": [
+      "**/node_modules/**",
+      "**/.git/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/.swarm/**"
+    ],
+    "maxFiles": 10000,
+    "maxFileSize": 1048576,
+    "comment_maxFileSize": "1MB in bytes"
+  },
+
+  "comment_usage": "=== Usage Notes ===",
+  "usageNotes": {
+    "configLocation": [
+      "Global: ~/.aws/amazonq/default.json",
+      "Workspace: ${workspaceFolder}/.amazonq/default.json",
+      "Legacy: ~/.aws/amazonq/mcp.json (still supported)"
+    ],
+    "mcpCommands": [
+      "/mcp - Trigger OAuth flow for HTTP transport",
+      "/tools - List available MCP tools",
+      "/prompts - List available MCP prompts"
+    ],
+    "cliCommands": [
+      "q mcp add flow-mcp - Add MCP server via CLI",
+      "q mcp list - List configured MCP servers",
+      "q mcp status - Check MCP server status"
+    ],
+    "debugging": [
+      "Check logs: ~/.amazonq/logs/",
+      "Test MCP: npx @modelcontextprotocol/inspector <server>",
+      "Validate config: q config validate"
+    ],
+    "bestPractices": [
+      "Use HTTP for teams (centralized policy)",
+      "Use STDIO for air-gapped/offline work",
+      "Start with restrictive permissions",
+      "Gradually expand allowedCommands as needed",
+      "Keep deniedCommands for dangerous operations",
+      "Enable monitoring for production",
+      "Review logs regularly for suspicious activity"
+    ]
+  }
+}
