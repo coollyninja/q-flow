@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: q-mcp-service
+  namespace: q-flow
+  labels:
+    app: q-mcp
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+spec:
+  type: LoadBalancer
+  selector:
+    app: q-mcp
+    version: blue  # Blue-green deployment selector
+  ports:
+  - name: http
+    port: 80
+    targetPort: 3000
+    protocol: TCP
+  - name: https
+    port: 443
+    targetPort: 3000
+    protocol: TCP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: q-mcp-service-internal
+  namespace: q-flow
+  labels:
+    app: q-mcp
+spec:
+  type: ClusterIP
+  selector:
+    app: q-mcp
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000
+    protocol: TCP
+  clusterIP: None  # Headless service for direct pod access
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: q-mcp-blue-service
+  namespace: q-flow
+  labels:
+    app: q-mcp
+    version: blue
+spec:
+  type: ClusterIP
+  selector:
+    app: q-mcp
+    version: blue
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000
+    protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: q-mcp-green-service
+  namespace: q-flow
+  labels:
+    app: q-mcp
+    version: green
+spec:
+  type: ClusterIP
+  selector:
+    app: q-mcp
+    version: green
+  ports:
+  - name: http
+    port: 3000
+    targetPort: 3000
+    protocol: TCP

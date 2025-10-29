@@ -1,0 +1,137 @@
+name: Q MCP - Deploy
+
+on:
+  workflow_run:
+    workflows: ["Q MCP - Build & Publish"]
+    types:
+      - completed
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Deployment environment'
+        required: true
+        default: 'staging'
+        type: choice
+        options:
+          - staging
+          - production
+
+jobs:
+  deploy-staging:
+    name: Deploy to Staging
+    if: |
+      github.event.workflow_run.conclusion == 'success' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'staging')
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://staging.q-flow.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name q-flow-staging \
+            --region us-east-1
+
+      - name: Deploy to Kubernetes
+        run: |
+          kubectl apply -f k8s/q-mcp/
+          kubectl set image deployment/q-mcp \
+            q-mcp=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }} \
+            -n q-flow-staging
+          kubectl rollout status deployment/q-mcp -n q-flow-staging
+
+      - name: Run smoke tests
+        run: |
+          sleep 30
+          kubectl run smoke-test --rm -i --restart=Never \
+            --image=curlimages/curl:latest \
+            -- curl -f https://staging.q-flow.example.com/health
+
+      - name: Notify deployment
+        uses: 8398a7/action-slack@v3
+        if: always()
+        with:
+          status: ${{ job.status }}
+          text: 'Q Flow MCP deployed to staging'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
+
+  deploy-production:
+    name: Deploy to Production
+    if: |
+      (github.event.workflow_run.conclusion == 'success' && startsWith(github.ref, 'refs/tags/')) ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production')
+    runs-on: ubuntu-latest
+    needs: [deploy-staging]
+    environment:
+      name: production
+      url: https://q-flow.example.com
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: us-east-1
+
+      - name: Set up kubectl
+        uses: azure/setup-kubectl@v3
+        with:
+          version: 'latest'
+
+      - name: Update kubeconfig
+        run: |
+          aws eks update-kubeconfig \
+            --name q-flow-production \
+            --region us-east-1
+
+      - name: Deploy to Kubernetes (Blue-Green)
+        run: |
+          # Deploy green version
+          kubectl apply -f k8s/q-mcp/
+          kubectl set image deployment/q-mcp-green \
+            q-mcp=${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }} \
+            -n q-flow-production
+          kubectl rollout status deployment/q-mcp-green -n q-flow-production
+
+          # Run production smoke tests
+          sleep 30
+          kubectl run prod-smoke-test --rm -i --restart=Never \
+            --image=curlimages/curl:latest \
+            -- curl -f http://q-mcp-green-service:3000/health
+
+          # Switch traffic to green
+          kubectl patch service q-mcp-service \
+            -n q-flow-production \
+            -p '{"spec":{"selector":{"version":"green"}}}'
+
+          # Keep blue for rollback
+          kubectl scale deployment/q-mcp-blue --replicas=1 -n q-flow-production
+
+      - name: Notify deployment
+        uses: 8398a7/action-slack@v3
+        if: always()
+        with:
+          status: ${{ job.status }}
+          text: 'Q Flow MCP deployed to production'
+          webhook_url: ${{ secrets.SLACK_WEBHOOK }}
