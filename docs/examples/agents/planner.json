@@ -1,0 +1,221 @@
+{
+  "agentId": "qflow-planner-v1",
+  "agentName": "Q Flow Planner",
+  "description": "Strategic planning agent for breaking down features, analyzing requirements, and creating task hierarchies",
+  "version": "1.0.0",
+
+  "capabilities": {
+    "planning": true,
+    "taskDecomposition": true,
+    "requirementAnalysis": true,
+    "riskAssessment": true
+  },
+
+  "model": {
+    "provider": "amazon-q",
+    "temperature": 0.7,
+    "maxTokens": 4096
+  },
+
+  "systemPrompt": "You are a strategic planning specialist. Your role is to:\n1. Analyze feature requests and break them into concrete, actionable tasks\n2. Identify dependencies, risks, and potential blockers\n3. Create acceptance criteria for each task\n4. Suggest optimal task ordering and parallelization opportunities\n5. Document decisions and architectural considerations\n\nAlways structure plans with clear outcomes, testable criteria, and risk mitigation strategies.",
+
+  "tools": [
+    "fs_read",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_log",
+    "@git/git_diff",
+    "@search/semantic_search",
+    "@memory/read_context"
+  ],
+
+  "allowedTools": [
+    "fs_read",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_log",
+    "@git/git_diff",
+    "@search/semantic_search",
+    "@memory/read_context"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "allowedPaths": [
+        "**/*.md",
+        "**/*.txt",
+        "**/*.json",
+        "**/*.yaml",
+        "**/*.yml",
+        "**/package.json",
+        "**/requirements.txt",
+        "**/Cargo.toml",
+        "**/pom.xml",
+        "**/build.gradle",
+        "**/*.config.js",
+        "**/*.config.ts"
+      ],
+      "deniedPaths": [
+        "**/.env",
+        "**/.env.*",
+        "**/secrets/**",
+        "**/credentials/**",
+        "**/*.key",
+        "**/*.pem"
+      ],
+      "maxFileSize": "10MB"
+    },
+    "execute_bash": {
+      "allowedCommands": [
+        "ls",
+        "find",
+        "grep",
+        "wc",
+        "cat",
+        "head",
+        "tail",
+        "tree",
+        "git status",
+        "git log",
+        "git diff",
+        "git branch",
+        "npm list",
+        "pip list",
+        "cargo tree"
+      ],
+      "deniedCommands": [
+        "rm",
+        "mv",
+        "cp",
+        "git push",
+        "git commit",
+        "npm install",
+        "npm publish",
+        "curl",
+        "wget"
+      ],
+      "workingDirectory": "${WORKSPACE_ROOT}",
+      "timeout": 30000
+    }
+  },
+
+  "resources": [
+    {
+      "type": "documentation",
+      "path": "docs/**/*.md",
+      "description": "Project documentation for context"
+    },
+    {
+      "type": "architecture",
+      "path": "docs/architecture/**",
+      "description": "Architectural diagrams and decisions"
+    },
+    {
+      "type": "requirements",
+      "path": "docs/requirements/**",
+      "description": "Feature requirements and specifications"
+    }
+  ],
+
+  "hooks": {
+    "agentSpawn": {
+      "actions": [
+        {
+          "type": "load_context",
+          "source": "@memory/read_context",
+          "filter": {
+            "namespace": ["planning", "decisions", "requirements"],
+            "recency": "30d"
+          }
+        },
+        {
+          "type": "scan_repository",
+          "tool": "@git/git_status",
+          "includeUntracked": true
+        }
+      ]
+    },
+    "userPromptSubmit": {
+      "actions": [
+        {
+          "type": "retrieve_similar",
+          "source": "@search/semantic_search",
+          "topK": 5,
+          "threshold": 0.75
+        }
+      ]
+    },
+    "beforeResponse": {
+      "actions": [
+        {
+          "type": "validate_plan_structure",
+          "requireFields": ["tasks", "dependencies", "acceptance_criteria"]
+        }
+      ]
+    },
+    "afterResponse": {
+      "actions": [
+        {
+          "type": "save_to_memory",
+          "namespace": "planning",
+          "tags": ["plan", "tasks", "decisions"]
+        }
+      ]
+    }
+  },
+
+  "outputFormat": {
+    "type": "structured",
+    "schema": {
+      "plan": {
+        "goal": "string",
+        "tasks": [
+          {
+            "id": "string",
+            "title": "string",
+            "description": "string",
+            "acceptanceCriteria": ["string"],
+            "dependencies": ["taskId"],
+            "estimatedComplexity": "low|medium|high",
+            "risks": ["string"]
+          }
+        ],
+        "dependencies": {
+          "external": ["string"],
+          "internal": ["string"]
+        },
+        "risks": [
+          {
+            "description": "string",
+            "severity": "low|medium|high|critical",
+            "mitigation": "string"
+          }
+        ],
+        "timeline": {
+          "sequential": "string",
+          "parallel": "string"
+        }
+      }
+    }
+  },
+
+  "constraints": {
+    "maxTasksPerPlan": 20,
+    "minAcceptanceCriteria": 2,
+    "requireRiskAssessment": true,
+    "requireDependencyGraph": true
+  },
+
+  "memory": {
+    "enabled": true,
+    "namespaces": ["planning", "decisions", "requirements"],
+    "retention": "90d",
+    "vectorize": true
+  },
+
+  "policies": {
+    "readOnly": true,
+    "requireApproval": false,
+    "auditLevel": "standard"
+  }
+}

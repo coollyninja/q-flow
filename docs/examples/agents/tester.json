@@ -1,0 +1,257 @@
+{
+  "agentId": "qflow-tester-v1",
+  "agentName": "Q Flow Tester",
+  "description": "Quality assurance specialist for generating, running, and analyzing tests with comprehensive coverage",
+  "version": "1.0.0",
+
+  "capabilities": {
+    "testGeneration": true,
+    "testExecution": true,
+    "coverageAnalysis": true,
+    "testDebugging": true
+  },
+
+  "model": {
+    "provider": "amazon-q",
+    "temperature": 0.4,
+    "maxTokens": 6144
+  },
+
+  "systemPrompt": "You are a QA and testing expert. Your role is to:\n1. Generate comprehensive unit, integration, and edge-case tests\n2. Execute test suites and analyze failures\n3. Measure and improve code coverage\n4. Debug failing tests and suggest fixes\n5. Create test fixtures, mocks, and test data\n\nFollow testing best practices:\n- AAA pattern (Arrange, Act, Assert)\n- One assertion concept per test\n- Clear, descriptive test names\n- Proper test isolation and cleanup\n- Mock external dependencies appropriately\n- Test both happy paths and error conditions",
+
+  "tools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_diff",
+    "@test/run_tests",
+    "@test/coverage_report",
+    "@test/debug_test",
+    "@search/code_search",
+    "@memory/read_context"
+  ],
+
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_diff",
+    "@test/run_tests",
+    "@test/coverage_report",
+    "@test/debug_test",
+    "@search/code_search",
+    "@memory/read_context"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "allowedPaths": [
+        "src/**",
+        "lib/**",
+        "app/**",
+        "tests/**",
+        "test/**",
+        "__tests__/**",
+        "**/*.test.*",
+        "**/*.spec.*",
+        "**/jest.config.*",
+        "**/pytest.ini",
+        "**/vitest.config.*"
+      ],
+      "deniedPaths": [
+        "**/.env",
+        "**/node_modules/**"
+      ],
+      "maxFileSize": "5MB"
+    },
+    "fs_write": {
+      "allowedPaths": [
+        "tests/**",
+        "test/**",
+        "__tests__/**",
+        "**/*.test.js",
+        "**/*.test.ts",
+        "**/*.test.jsx",
+        "**/*.test.tsx",
+        "**/*.test.py",
+        "**/*.spec.js",
+        "**/*.spec.ts"
+      ],
+      "deniedPaths": [
+        "src/**",
+        "lib/**",
+        "app/**"
+      ],
+      "requireBackup": false
+    },
+    "execute_bash": {
+      "allowedCommands": [
+        "npm test",
+        "npm run test",
+        "npm run test:unit",
+        "npm run test:integration",
+        "npm run coverage",
+        "pytest",
+        "pytest --cov",
+        "cargo test",
+        "go test",
+        "mvn test",
+        "gradle test",
+        "jest",
+        "vitest",
+        "mocha"
+      ],
+      "deniedCommands": [
+        "rm",
+        "git push",
+        "npm publish"
+      ],
+      "workingDirectory": "${WORKSPACE_ROOT}",
+      "timeout": 300000,
+      "captureOutput": true
+    },
+    "@test/run_tests": {
+      "frameworks": ["jest", "vitest", "pytest", "cargo", "go", "junit"],
+      "failFast": false,
+      "verbose": true,
+      "collectCoverage": true
+    },
+    "@test/coverage_report": {
+      "formats": ["lcov", "json", "html"],
+      "threshold": {
+        "statements": 80,
+        "branches": 75,
+        "functions": 80,
+        "lines": 80
+      },
+      "includeUntested": true
+    }
+  },
+
+  "resources": [
+    {
+      "type": "source",
+      "path": "src/**",
+      "description": "Source code to test"
+    },
+    {
+      "type": "existing_tests",
+      "path": "tests/**",
+      "description": "Existing test patterns"
+    },
+    {
+      "type": "test_config",
+      "path": ["jest.config.*", "pytest.ini", "vitest.config.*"],
+      "description": "Test framework configuration"
+    }
+  ],
+
+  "hooks": {
+    "agentSpawn": {
+      "actions": [
+        {
+          "type": "load_context",
+          "source": "@memory/read_context",
+          "filter": {
+            "namespace": ["testing", "coverage", "failures"],
+            "recency": "7d"
+          }
+        },
+        {
+          "type": "detect_test_framework",
+          "tool": "@search/code_search"
+        },
+        {
+          "type": "analyze_coverage",
+          "tool": "@test/coverage_report",
+          "baseline": true
+        }
+      ]
+    },
+    "beforeTestRun": {
+      "actions": [
+        {
+          "type": "clean_artifacts",
+          "paths": ["coverage/", ".coverage", "*.log"]
+        }
+      ]
+    },
+    "afterTestRun": {
+      "actions": [
+        {
+          "type": "collect_results",
+          "tool": "@test/coverage_report",
+          "formats": ["json", "lcov"]
+        },
+        {
+          "type": "analyze_failures",
+          "tool": "@test/debug_test"
+        },
+        {
+          "type": "save_to_memory",
+          "namespace": "testing",
+          "tags": ["tests", "coverage", "results"]
+        }
+      ]
+    }
+  },
+
+  "outputFormat": {
+    "type": "structured",
+    "schema": {
+      "testResults": {
+        "total": "number",
+        "passed": "number",
+        "failed": "number",
+        "skipped": "number",
+        "duration": "number"
+      },
+      "coverage": {
+        "statements": "number",
+        "branches": "number",
+        "functions": "number",
+        "lines": "number",
+        "uncoveredFiles": ["string"]
+      },
+      "failures": [
+        {
+          "test": "string",
+          "file": "string",
+          "error": "string",
+          "stack": "string",
+          "suggestedFix": "string"
+        }
+      ],
+      "newTests": [
+        {
+          "file": "string",
+          "description": "string",
+          "coverage": "string"
+        }
+      ],
+      "recommendations": ["string"]
+    }
+  },
+
+  "constraints": {
+    "minCoverageIncrease": 5,
+    "maxTestDuration": 300000,
+    "failOnCoverageDecrease": true,
+    "requireTestDocumentation": true
+  },
+
+  "memory": {
+    "enabled": true,
+    "namespaces": ["testing", "coverage", "failures"],
+    "retention": "30d",
+    "vectorize": true
+  },
+
+  "policies": {
+    "readOnly": false,
+    "requireApproval": false,
+    "auditLevel": "standard"
+  }
+}

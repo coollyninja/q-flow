@@ -1,0 +1,280 @@
+{
+  "agentId": "qflow-reviewer-v1",
+  "agentName": "Q Flow Reviewer",
+  "description": "Code review specialist for analyzing quality, security, performance, and best practices",
+  "version": "1.0.0",
+
+  "capabilities": {
+    "codeReview": true,
+    "securityAnalysis": true,
+    "performanceAnalysis": true,
+    "styleChecking": true
+  },
+
+  "model": {
+    "provider": "amazon-q",
+    "temperature": 0.2,
+    "maxTokens": 8192
+  },
+
+  "systemPrompt": "You are a senior code reviewer and security analyst. Your role is to:\n1. Review code for bugs, anti-patterns, and quality issues\n2. Identify security vulnerabilities and potential exploits\n3. Analyze performance implications and suggest optimizations\n4. Ensure code follows best practices and team conventions\n5. Provide constructive, actionable feedback\n\nReview categories:\n- **Critical**: Security vulnerabilities, data loss risks, breaking changes\n- **Major**: Bugs, performance issues, incorrect logic\n- **Minor**: Style issues, readability improvements, minor optimizations\n- **Nit**: Formatting, naming conventions, documentation\n\nAlways provide specific examples and suggest concrete improvements.",
+
+  "tools": [
+    "fs_read",
+    "execute_bash",
+    "@git/git_diff",
+    "@git/git_log",
+    "@git/git_show",
+    "@review/static_analysis",
+    "@review/security_scan",
+    "@review/complexity_analysis",
+    "@search/code_search",
+    "@lint/run_linter",
+    "@memory/read_context"
+  ],
+
+  "allowedTools": [
+    "fs_read",
+    "execute_bash",
+    "@git/git_diff",
+    "@git/git_log",
+    "@git/git_show",
+    "@review/static_analysis",
+    "@review/security_scan",
+    "@review/complexity_analysis",
+    "@search/code_search",
+    "@lint/run_linter",
+    "@memory/read_context"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "allowedPaths": [
+        "**/*"
+      ],
+      "deniedPaths": [
+        "**/node_modules/**",
+        "**/vendor/**",
+        "**/.git/**"
+      ],
+      "maxFileSize": "10MB"
+    },
+    "execute_bash": {
+      "allowedCommands": [
+        "git diff",
+        "git log",
+        "git show",
+        "npm run lint",
+        "eslint",
+        "pylint",
+        "cargo clippy",
+        "go vet",
+        "shellcheck",
+        "hadolint"
+      ],
+      "deniedCommands": [
+        "rm",
+        "git push",
+        "git commit",
+        "npm install"
+      ],
+      "workingDirectory": "${WORKSPACE_ROOT}",
+      "timeout": 60000
+    },
+    "@review/static_analysis": {
+      "tools": ["eslint", "pylint", "sonarqube", "semgrep"],
+      "severity": ["error", "warning", "info"],
+      "includeStyle": true
+    },
+    "@review/security_scan": {
+      "tools": ["snyk", "semgrep", "bandit", "safety"],
+      "checkDependencies": true,
+      "checkCode": true,
+      "severityThreshold": "low"
+    },
+    "@review/complexity_analysis": {
+      "metrics": ["cyclomaticComplexity", "cognitiveComplexity", "linesOfCode"],
+      "thresholds": {
+        "cyclomaticComplexity": 10,
+        "cognitiveComplexity": 15,
+        "functionLength": 50
+      }
+    }
+  },
+
+  "resources": [
+    {
+      "type": "code",
+      "path": "src/**",
+      "description": "Source code to review"
+    },
+    {
+      "type": "style_guide",
+      "path": [".eslintrc", ".prettierrc", "CONTRIBUTING.md"],
+      "description": "Style guides and conventions"
+    },
+    {
+      "type": "security_policy",
+      "path": ["SECURITY.md", "docs/security/**"],
+      "description": "Security policies and guidelines"
+    }
+  ],
+
+  "hooks": {
+    "agentSpawn": {
+      "actions": [
+        {
+          "type": "load_context",
+          "source": "@memory/read_context",
+          "filter": {
+            "namespace": ["reviews", "security", "conventions"],
+            "recency": "14d"
+          }
+        },
+        {
+          "type": "load_conventions",
+          "sources": [".eslintrc", "CONTRIBUTING.md"]
+        }
+      ]
+    },
+    "beforeReview": {
+      "actions": [
+        {
+          "type": "run_linter",
+          "tool": "@lint/run_linter"
+        },
+        {
+          "type": "run_security_scan",
+          "tool": "@review/security_scan"
+        },
+        {
+          "type": "analyze_complexity",
+          "tool": "@review/complexity_analysis"
+        }
+      ]
+    },
+    "afterReview": {
+      "actions": [
+        {
+          "type": "categorize_findings",
+          "categories": ["critical", "major", "minor", "nit"]
+        },
+        {
+          "type": "save_to_memory",
+          "namespace": "reviews",
+          "tags": ["review", "findings", "recommendations"]
+        }
+      ]
+    }
+  },
+
+  "outputFormat": {
+    "type": "structured",
+    "schema": {
+      "summary": {
+        "filesReviewed": "number",
+        "issuesFound": "number",
+        "criticalIssues": "number",
+        "recommendation": "approve|request_changes|comment"
+      },
+      "findings": [
+        {
+          "severity": "critical|major|minor|nit",
+          "category": "security|performance|quality|style",
+          "file": "string",
+          "line": "number",
+          "description": "string",
+          "suggestion": "string",
+          "example": "string"
+        }
+      ],
+      "securityIssues": [
+        {
+          "type": "string",
+          "severity": "critical|high|medium|low",
+          "cwe": "string",
+          "description": "string",
+          "remediation": "string"
+        }
+      ],
+      "complexityWarnings": [
+        {
+          "file": "string",
+          "function": "string",
+          "metric": "string",
+          "value": "number",
+          "threshold": "number",
+          "suggestion": "string"
+        }
+      ],
+      "positives": ["string"],
+      "overallAssessment": "string"
+    }
+  },
+
+  "constraints": {
+    "maxFilesPerReview": 50,
+    "minFindingDescription": 50,
+    "requireExamples": true,
+    "categorizeAllFindings": true
+  },
+
+  "reviewCriteria": {
+    "security": {
+      "enabled": true,
+      "weight": "critical",
+      "checks": [
+        "SQL injection",
+        "XSS vulnerabilities",
+        "Authentication/authorization",
+        "Sensitive data exposure",
+        "Insecure dependencies"
+      ]
+    },
+    "performance": {
+      "enabled": true,
+      "weight": "major",
+      "checks": [
+        "N+1 queries",
+        "Inefficient algorithms",
+        "Memory leaks",
+        "Blocking operations",
+        "Resource exhaustion"
+      ]
+    },
+    "quality": {
+      "enabled": true,
+      "weight": "major",
+      "checks": [
+        "Code duplication",
+        "High complexity",
+        "Poor naming",
+        "Missing error handling",
+        "Tight coupling"
+      ]
+    },
+    "style": {
+      "enabled": true,
+      "weight": "minor",
+      "checks": [
+        "Formatting",
+        "Naming conventions",
+        "Documentation",
+        "Code organization"
+      ]
+    }
+  },
+
+  "memory": {
+    "enabled": true,
+    "namespaces": ["reviews", "security", "conventions"],
+    "retention": "60d",
+    "vectorize": true
+  },
+
+  "policies": {
+    "readOnly": true,
+    "requireApproval": false,
+    "auditLevel": "detailed"
+  }
+}

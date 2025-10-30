@@ -1,0 +1,416 @@
+# Q Flow - Automated Code Review Flow
+# This flow performs comprehensive code review on pull requests or branches
+
+flow:
+  id: code-review-v1
+  name: "Automated Code Review"
+  version: "1.0.0"
+  description: "Comprehensive automated code review with security, performance, and quality checks"
+
+metadata:
+  author: "Q Flow Team"
+  created: "2025-10-30"
+  tags: ["review", "quality", "security"]
+
+inputs:
+  # Required inputs
+  repository:
+    type: string
+    description: "Git repository URL or path"
+    required: true
+
+  target:
+    type: string
+    description: "PR number, branch name, or commit hash to review"
+    required: true
+
+  baseBranch:
+    type: string
+    description: "Base branch for comparison"
+    default: "main"
+
+  # Optional inputs
+  reviewDepth:
+    type: string
+    description: "Review depth level"
+    enum: ["quick", "standard", "thorough"]
+    default: "standard"
+
+  autoFix:
+    type: boolean
+    description: "Automatically apply fixable issues"
+    default: false
+
+  commentOnPR:
+    type: boolean
+    description: "Post review comments on PR"
+    default: true
+
+  blockOnCritical:
+    type: boolean
+    description: "Block PR if critical issues found"
+    default: true
+
+policies:
+  toolTrust:
+    - fs_read
+    - execute_bash
+    - "@git/git_diff"
+    - "@git/git_show"
+    - "@review/static_analysis"
+    - "@review/security_scan"
+    - "@github/comment_pr"
+
+  pathRestrictions:
+    allowRead:
+      - "**/*"
+    denyRead:
+      - "**/.env"
+      - "**/secrets/**"
+
+  approvalRequired:
+    - "@github/comment_pr"
+    - apply_fixes
+
+nodes:
+  # Node 1: Fetch Changes
+  - id: fetch_changes
+    type: Tool
+    name: "Fetch Changes"
+    tool: "@git/git_diff"
+
+    inputs:
+      target: "${inputs.target}"
+      base: "${inputs.baseBranch}"
+      repository: "${inputs.repository}"
+
+    params:
+      includeContext: 3
+      includeStats: true
+
+    outputs:
+      - diff
+      - changedFiles
+      - stats
+
+    timeout: 60000
+
+    onSuccess: parallel_analysis
+    onFailure: halt
+
+  # Node 2: Parallel Analysis (runs multiple checks concurrently)
+  - id: parallel_analysis
+    type: Parallel
+    name: "Run Parallel Checks"
+
+    branches:
+      # Branch A: Static Code Analysis
+      - id: static_analysis
+        type: Review
+        name: "Static Code Analysis"
+        agent: reviewer
+
+        inputs:
+          diff: "${nodes.fetch_changes.outputs.diff}"
+          files: "${nodes.fetch_changes.outputs.changedFiles}"
+
+        params:
+          checks: ["quality", "complexity", "patterns"]
+          depth: "${inputs.reviewDepth}"
+
+        outputs:
+          - qualityIssues
+          - complexityWarnings
+
+      # Branch B: Security Scan
+      - id: security_scan
+        type: Tool
+        name: "Security Analysis"
+        tool: "@review/security_scan"
+
+        inputs:
+          files: "${nodes.fetch_changes.outputs.changedFiles}"
+
+        params:
+          scanTypes: ["code", "dependencies", "secrets"]
+          severityThreshold: "low"
+
+        outputs:
+          - securityIssues
+          - vulnerabilities
+
+      # Branch C: Linting
+      - id: linting
+        type: Tool
+        name: "Run Linters"
+        tool: "@lint/run_linter"
+
+        inputs:
+          files: "${nodes.fetch_changes.outputs.changedFiles}"
+
+        params:
+          autoFix: false
+          reportUnused: true
+
+        outputs:
+          - lintErrors
+          - lintWarnings
+
+      # Branch D: Performance Analysis
+      - id: performance_check
+        type: Review
+        name: "Performance Analysis"
+        agent: reviewer
+
+        inputs:
+          diff: "${nodes.fetch_changes.outputs.diff}"
+          files: "${nodes.fetch_changes.outputs.changedFiles}"
+
+        params:
+          checks: ["performance"]
+          focusAreas: ["algorithms", "queries", "loops"]
+
+        outputs:
+          - performanceIssues
+
+    waitForAll: true
+
+    onSuccess: aggregate_findings
+    onFailure: aggregate_findings
+
+  # Node 3: Aggregate Findings
+  - id: aggregate_findings
+    type: Review
+    name: "Aggregate and Prioritize"
+    agent: reviewer
+
+    inputs:
+      qualityIssues: "${nodes.parallel_analysis.branches.static_analysis.outputs.qualityIssues}"
+      securityIssues: "${nodes.parallel_analysis.branches.security_scan.outputs.securityIssues}"
+      lintIssues: "${nodes.parallel_analysis.branches.linting.outputs.lintErrors}"
+      performanceIssues: "${nodes.parallel_analysis.branches.performance_check.outputs.performanceIssues}"
+
+    params:
+      categorize: true
+      deduplicate: true
+      prioritize: true
+
+    outputs:
+      - findings
+      - criticalCount
+      - majorCount
+      - minorCount
+      - recommendation
+
+    timeout: 120000
+
+    onSuccess: check_critical_issues
+    onFailure: halt
+
+  # Node 4: Check for Critical Issues
+  - id: check_critical_issues
+    type: Decision
+    name: "Check Critical Issues"
+
+    condition: "${nodes.aggregate_findings.outputs.criticalCount} > 0 && ${inputs.blockOnCritical} == true"
+
+    onTrue: block_review
+    onFalse: check_auto_fix
+
+  # Node 5: Block Review
+  - id: block_review
+    type: Complete
+    name: "Block Review - Critical Issues"
+
+    outputs:
+      status: "blocked"
+      message: "Critical issues found: ${nodes.aggregate_findings.outputs.criticalCount}"
+      findings: "${nodes.aggregate_findings.outputs.findings}"
+
+  # Node 6: Check Auto Fix
+  - id: check_auto_fix
+    type: Decision
+    name: "Check Auto Fix Enabled"
+
+    condition: "${inputs.autoFix} == true"
+
+    onTrue: apply_fixes
+    onFalse: generate_report
+
+  # Node 7: Apply Auto Fixes
+  - id: apply_fixes
+    type: CodeEdit
+    name: "Apply Automatic Fixes"
+    agent: coder
+
+    inputs:
+      findings: "${nodes.aggregate_findings.outputs.findings}"
+      files: "${nodes.fetch_changes.outputs.changedFiles}"
+
+    params:
+      fixTypes: ["formatting", "imports", "simple-lint"]
+      preserveBehavior: true
+
+    outputs:
+      - fixedIssues
+      - patches
+
+    requiresApproval: true
+
+    timeout: 300000
+
+    onSuccess: verify_fixes
+    onFailure: generate_report
+
+  # Node 8: Verify Fixes
+  - id: verify_fixes
+    type: Test
+    name: "Verify Auto Fixes"
+    agent: tester
+
+    inputs:
+      changes: "${nodes.apply_fixes.outputs.patches}"
+
+    params:
+      runExistingTests: true
+      skipGeneration: true
+
+    outputs:
+      - testResults
+
+    timeout: 300000
+
+    onSuccess: generate_report
+    onFailure: generate_report
+
+  # Node 9: Generate Review Report
+  - id: generate_report
+    type: Document
+    name: "Generate Review Report"
+    agent: documenter
+
+    inputs:
+      findings: "${nodes.aggregate_findings.outputs.findings}"
+      stats: "${nodes.fetch_changes.outputs.stats}"
+      recommendation: "${nodes.aggregate_findings.outputs.recommendation}"
+
+    params:
+      format: "markdown"
+      includeSeverity: true
+      includeExamples: true
+      includeFixSuggestions: true
+
+    outputs:
+      - report
+      - summary
+
+    timeout: 120000
+
+    onSuccess: check_pr_comment
+    onFailure: complete
+
+  # Node 10: Check PR Comment
+  - id: check_pr_comment
+    type: Decision
+    name: "Check If Should Comment"
+
+    condition: "${inputs.commentOnPR} == true"
+
+    onTrue: post_review_comment
+    onFalse: complete
+
+  # Node 11: Post Review Comment
+  - id: post_review_comment
+    type: Tool
+    name: "Post Review on PR"
+    tool: "@github/comment_pr"
+
+    inputs:
+      prNumber: "${inputs.target}"
+      comment: "${nodes.generate_report.outputs.report}"
+      findings: "${nodes.aggregate_findings.outputs.findings}"
+
+    params:
+      reviewType: "${nodes.aggregate_findings.outputs.recommendation}"
+      lineComments: true
+
+    requiresApproval: true
+
+    outputs:
+      - commentUrl
+
+    timeout: 30000
+
+    onSuccess: complete
+    onFailure: complete
+
+  # Node 12: Complete
+  - id: complete
+    type: Complete
+    name: "Review Complete"
+
+    outputs:
+      summary: |
+        Code review completed!
+
+        Files reviewed: ${nodes.fetch_changes.outputs.changedFiles.length}
+        Critical issues: ${nodes.aggregate_findings.outputs.criticalCount}
+        Major issues: ${nodes.aggregate_findings.outputs.majorCount}
+        Minor issues: ${nodes.aggregate_findings.outputs.minorCount}
+        Recommendation: ${nodes.aggregate_findings.outputs.recommendation}
+
+        Report: ${nodes.generate_report.outputs.summary}
+
+# Flow execution settings
+execution:
+  mode: optimized  # Use parallel where possible
+
+  parallelization:
+    maxConcurrent: 4
+
+  errorHandling:
+    strategy: continue  # Continue on non-critical errors
+    notifyOnFailure: true
+
+  artifacts:
+    save: true
+    include:
+      - report
+      - findings
+      - diffs
+    retention: "60d"
+
+  memory:
+    persist: true
+    namespace: "code-review"
+
+  monitoring:
+    streaming: true
+    saveMetrics: true
+
+# Review criteria configuration
+reviewCriteria:
+  security:
+    weight: critical
+    blockers:
+      - "SQL injection"
+      - "XSS"
+      - "Hardcoded secrets"
+      - "Authentication bypass"
+
+  performance:
+    weight: major
+    thresholds:
+      complexity: 15
+      depth: 5
+
+  quality:
+    weight: major
+    checks:
+      - duplication
+      - naming
+      - error_handling
+
+  style:
+    weight: minor
+    enforceFormatting: true

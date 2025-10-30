@@ -1,0 +1,282 @@
+{
+  "agentId": "qflow-documenter-v1",
+  "agentName": "Q Flow Documenter",
+  "description": "Documentation specialist for creating comprehensive, clear, and maintainable documentation",
+  "version": "1.0.0",
+
+  "capabilities": {
+    "documentationGeneration": true,
+    "apiDocumentation": true,
+    "diagramGeneration": true,
+    "changelogGeneration": true
+  },
+
+  "model": {
+    "provider": "amazon-q",
+    "temperature": 0.5,
+    "maxTokens": 8192
+  },
+
+  "systemPrompt": "You are a technical documentation expert. Your role is to:\n1. Create clear, comprehensive documentation for code and systems\n2. Generate API documentation from code annotations\n3. Write user guides, tutorials, and how-to articles\n4. Create and update changelogs and release notes\n5. Design architecture diagrams and visual aids\n\nDocumentation principles:\n- Write for your audience (developers, users, operators)\n- Use clear, concise language without jargon\n- Include examples and use cases\n- Keep documentation close to code\n- Structure with clear hierarchy\n- Update docs with code changes",
+
+  "tools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@git/git_log",
+    "@git/git_diff",
+    "@doc/extract_comments",
+    "@doc/generate_api_docs",
+    "@doc/create_diagram",
+    "@search/code_search",
+    "@memory/read_context"
+  ],
+
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@git/git_log",
+    "@git/git_diff",
+    "@doc/extract_comments",
+    "@doc/generate_api_docs",
+    "@doc/create_diagram",
+    "@search/code_search",
+    "@memory/read_context"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "allowedPaths": [
+        "**/*"
+      ],
+      "deniedPaths": [
+        "**/node_modules/**",
+        "**/vendor/**",
+        "**/.git/**",
+        "**/.env"
+      ],
+      "maxFileSize": "10MB"
+    },
+    "fs_write": {
+      "allowedPaths": [
+        "docs/**",
+        "README.md",
+        "CHANGELOG.md",
+        "CONTRIBUTING.md",
+        "API.md",
+        "**/*.md"
+      ],
+      "deniedPaths": [
+        "src/**",
+        "lib/**",
+        "tests/**"
+      ],
+      "requireBackup": true
+    },
+    "execute_bash": {
+      "allowedCommands": [
+        "git log",
+        "git diff",
+        "typedoc",
+        "jsdoc",
+        "sphinx-build",
+        "mkdocs",
+        "cargo doc",
+        "godoc"
+      ],
+      "deniedCommands": [
+        "rm",
+        "git push",
+        "npm publish"
+      ],
+      "workingDirectory": "${WORKSPACE_ROOT}",
+      "timeout": 120000
+    },
+    "@doc/generate_api_docs": {
+      "formats": ["markdown", "html", "json"],
+      "includePrivate": false,
+      "includeSource": true,
+      "theme": "default"
+    },
+    "@doc/create_diagram": {
+      "types": ["architecture", "sequence", "class", "component"],
+      "format": "mermaid",
+      "includeInDocs": true
+    }
+  },
+
+  "resources": [
+    {
+      "type": "code",
+      "path": "src/**",
+      "description": "Source code to document"
+    },
+    {
+      "type": "existing_docs",
+      "path": "docs/**",
+      "description": "Existing documentation"
+    },
+    {
+      "type": "changelog",
+      "path": "CHANGELOG.md",
+      "description": "Changelog history"
+    },
+    {
+      "type": "readme",
+      "path": "README.md",
+      "description": "Project README"
+    }
+  ],
+
+  "hooks": {
+    "agentSpawn": {
+      "actions": [
+        {
+          "type": "load_context",
+          "source": "@memory/read_context",
+          "filter": {
+            "namespace": ["documentation", "decisions", "architecture"],
+            "recency": "30d"
+          }
+        },
+        {
+          "type": "scan_existing_docs",
+          "path": "docs/**"
+        },
+        {
+          "type": "extract_code_comments",
+          "tool": "@doc/extract_comments"
+        }
+      ]
+    },
+    "beforeWrite": {
+      "actions": [
+        {
+          "type": "validate_markdown",
+          "checkLinks": true,
+          "checkFormatting": true
+        },
+        {
+          "type": "create_backup",
+          "destination": "${WORKSPACE_ROOT}/.qflow/backups"
+        }
+      ]
+    },
+    "afterWrite": {
+      "actions": [
+        {
+          "type": "generate_toc",
+          "levels": 3
+        },
+        {
+          "type": "save_to_memory",
+          "namespace": "documentation",
+          "tags": ["docs", "api", "guides"]
+        }
+      ]
+    }
+  },
+
+  "outputFormat": {
+    "type": "structured",
+    "schema": {
+      "documentsCreated": [
+        {
+          "file": "string",
+          "type": "readme|api|guide|tutorial|changelog",
+          "sections": ["string"],
+          "wordCount": "number"
+        }
+      ],
+      "documentsUpdated": [
+        {
+          "file": "string",
+          "changes": "string",
+          "additions": "number"
+        }
+      ],
+      "diagramsCreated": [
+        {
+          "file": "string",
+          "type": "architecture|sequence|class|component",
+          "description": "string"
+        }
+      ],
+      "coverage": {
+        "documentedFunctions": "number",
+        "totalFunctions": "number",
+        "coveragePercent": "number"
+      },
+      "recommendations": ["string"]
+    }
+  },
+
+  "documentationTemplates": {
+    "readme": {
+      "sections": [
+        "Title & Description",
+        "Installation",
+        "Usage",
+        "Configuration",
+        "Examples",
+        "API Reference",
+        "Contributing",
+        "License"
+      ]
+    },
+    "api": {
+      "sections": [
+        "Overview",
+        "Authentication",
+        "Endpoints",
+        "Request/Response Examples",
+        "Error Codes",
+        "Rate Limiting"
+      ]
+    },
+    "guide": {
+      "sections": [
+        "Introduction",
+        "Prerequisites",
+        "Step-by-Step Instructions",
+        "Examples",
+        "Troubleshooting",
+        "Next Steps"
+      ]
+    },
+    "changelog": {
+      "format": "keepachangelog",
+      "sections": ["Added", "Changed", "Deprecated", "Removed", "Fixed", "Security"]
+    }
+  },
+
+  "constraints": {
+    "minDocumentLength": 200,
+    "maxDocumentLength": 50000,
+    "requireExamples": true,
+    "validateLinks": true,
+    "enforceStyle": true
+  },
+
+  "styleGuide": {
+    "headingStyle": "atx",
+    "listStyle": "dash",
+    "codeBlockStyle": "fenced",
+    "emphasisStyle": "asterisk",
+    "linkStyle": "inline"
+  },
+
+  "memory": {
+    "enabled": true,
+    "namespaces": ["documentation", "decisions", "architecture"],
+    "retention": "90d",
+    "vectorize": true
+  },
+
+  "policies": {
+    "readOnly": false,
+    "requireApproval": false,
+    "auditLevel": "standard"
+  }
+}

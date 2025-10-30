@@ -1,0 +1,419 @@
+# Q Flow - Feature Development Flow
+# This flow orchestrates end-to-end feature development from planning to testing
+
+flow:
+  id: feature-development-v1
+  name: "Feature Development"
+  version: "1.0.0"
+  description: "Complete feature development workflow with planning, implementation, testing, and review"
+
+metadata:
+  author: "Q Flow Team"
+  created: "2025-10-30"
+  tags: ["development", "feature", "automated"]
+
+inputs:
+  # Required inputs
+  repository:
+    type: string
+    description: "Git repository URL or path"
+    required: true
+
+  branch:
+    type: string
+    description: "Target branch for development"
+    default: "main"
+
+  featureDescription:
+    type: string
+    description: "High-level description of the feature to implement"
+    required: true
+
+  # Optional inputs
+  requireTests:
+    type: boolean
+    description: "Whether to generate and run tests"
+    default: true
+
+  requireReview:
+    type: boolean
+    description: "Whether to perform code review"
+    default: true
+
+  createPR:
+    type: boolean
+    description: "Whether to create a pull request"
+    default: true
+
+policies:
+  toolTrust:
+    - fs_read
+    - fs_write
+    - execute_bash
+    - "@git/git_status"
+    - "@git/git_add"
+    - "@git/git_commit"
+    - "@git/git_push"
+
+  pathRestrictions:
+    allowWrite:
+      - "./src/**"
+      - "./tests/**"
+      - "./docs/**"
+    denyWrite:
+      - "./.env"
+      - "./.env.*"
+      - "./node_modules/**"
+
+  approvalRequired:
+    - git_push
+    - createPullRequest
+
+nodes:
+  # Node 1: Planning Phase
+  - id: plan
+    type: Plan
+    name: "Create Implementation Plan"
+    agent: planner
+
+    inputs:
+      goal: "${inputs.featureDescription}"
+      repository: "${inputs.repository}"
+      branch: "${inputs.branch}"
+
+    params:
+      contextWindow: "large"
+      includeArchitecture: true
+      riskAssessment: true
+
+    outputs:
+      - plan
+      - tasks
+      - dependencies
+      - risks
+
+    retries:
+      max: 2
+      backoffSeconds: 10
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: code_implementation
+    onFailure: halt
+
+  # Node 2: Code Implementation
+  - id: code_implementation
+    type: CodeEdit
+    name: "Implement Feature"
+    agent: coder
+
+    inputs:
+      plan: "${nodes.plan.outputs.plan}"
+      tasks: "${nodes.plan.outputs.tasks}"
+      repository: "${inputs.repository}"
+
+    params:
+      followBestPractices: true
+      addDocumentation: true
+      includeErrorHandling: true
+
+    outputs:
+      - changes
+      - diffs
+      - filesModified
+
+    retries:
+      max: 3
+      backoffSeconds: 15
+
+    timeout: 600000  # 10 minutes
+
+    onSuccess: conditional_testing
+    onFailure: halt
+
+  # Node 3: Conditional Testing Decision
+  - id: conditional_testing
+    type: Decision
+    name: "Check If Tests Required"
+
+    condition: "${inputs.requireTests} == true"
+
+    onTrue: generate_tests
+    onFalse: conditional_review
+
+  # Node 4: Generate and Run Tests
+  - id: generate_tests
+    type: Test
+    name: "Generate and Run Tests"
+    agent: tester
+
+    inputs:
+      changes: "${nodes.code_implementation.outputs.changes}"
+      filesModified: "${nodes.code_implementation.outputs.filesModified}"
+
+    params:
+      testTypes: ["unit", "integration"]
+      coverageThreshold: 80
+      generateMissing: true
+
+    outputs:
+      - testResults
+      - coverage
+      - newTests
+
+    retries:
+      max: 2
+      backoffSeconds: 20
+
+    timeout: 600000  # 10 minutes
+
+    onSuccess: fix_test_failures
+    onFailure: fix_test_failures
+
+  # Node 5: Fix Test Failures (if any)
+  - id: fix_test_failures
+    type: CodeEdit
+    name: "Fix Test Failures"
+    agent: coder
+
+    condition: "${nodes.generate_tests.outputs.testResults.failed} > 0"
+
+    inputs:
+      failures: "${nodes.generate_tests.outputs.testResults.failures}"
+      originalChanges: "${nodes.code_implementation.outputs.changes}"
+
+    params:
+      focusOnTests: true
+      debugMode: true
+
+    outputs:
+      - fixes
+      - updatedChanges
+
+    retries:
+      max: 2
+      backoffSeconds: 15
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: rerun_tests
+    onFailure: conditional_review
+
+  # Node 6: Re-run Tests After Fixes
+  - id: rerun_tests
+    type: Test
+    name: "Re-run Tests"
+    agent: tester
+
+    inputs:
+      changes: "${nodes.fix_test_failures.outputs.updatedChanges}"
+
+    params:
+      testTypes: ["unit", "integration"]
+      coverageThreshold: 80
+
+    outputs:
+      - testResults
+      - coverage
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: conditional_review
+    onFailure: conditional_review
+
+  # Node 7: Conditional Review Decision
+  - id: conditional_review
+    type: Decision
+    name: "Check If Review Required"
+
+    condition: "${inputs.requireReview} == true"
+
+    onTrue: code_review
+    onFalse: generate_documentation
+
+  # Node 8: Code Review
+  - id: code_review
+    type: Review
+    name: "Perform Code Review"
+    agent: reviewer
+
+    inputs:
+      changes: "${nodes.code_implementation.outputs.changes}"
+      diffs: "${nodes.code_implementation.outputs.diffs}"
+
+    params:
+      checkSecurity: true
+      checkPerformance: true
+      checkStyle: true
+      severityThreshold: "major"
+
+    outputs:
+      - findings
+      - securityIssues
+      - recommendation
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: apply_review_fixes
+    onFailure: generate_documentation
+
+  # Node 9: Apply Review Fixes
+  - id: apply_review_fixes
+    type: CodeEdit
+    name: "Apply Review Suggestions"
+    agent: coder
+
+    condition: "${nodes.code_review.outputs.findings.length} > 0"
+
+    inputs:
+      findings: "${nodes.code_review.outputs.findings}"
+      originalChanges: "${nodes.code_implementation.outputs.changes}"
+
+    params:
+      autoFixable: true
+      severityFilter: ["critical", "major"]
+
+    outputs:
+      - fixes
+      - finalChanges
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: generate_documentation
+    onFailure: generate_documentation
+
+  # Node 10: Generate Documentation
+  - id: generate_documentation
+    type: Document
+    name: "Update Documentation"
+    agent: documenter
+
+    inputs:
+      changes: "${nodes.code_implementation.outputs.changes}"
+      plan: "${nodes.plan.outputs.plan}"
+
+    params:
+      updateReadme: true
+      generateApiDocs: true
+      updateChangelog: true
+
+    outputs:
+      - documentation
+      - updatedFiles
+
+    timeout: 300000  # 5 minutes
+
+    onSuccess: commit_changes
+    onFailure: commit_changes
+
+  # Node 11: Commit Changes
+  - id: commit_changes
+    type: Tool
+    name: "Commit Changes"
+    tool: "@git/git_commit"
+
+    inputs:
+      message: "feat: ${inputs.featureDescription}\n\nImplemented by Q Flow\n\n${nodes.plan.outputs.plan.summary}"
+      files: "${nodes.code_implementation.outputs.filesModified}"
+
+    params:
+      signCommit: true
+      verifyCommit: true
+
+    outputs:
+      - commitHash
+      - commitMessage
+
+    timeout: 30000
+
+    onSuccess: conditional_pr
+    onFailure: halt
+
+  # Node 12: Conditional PR Creation
+  - id: conditional_pr
+    type: Decision
+    name: "Check If PR Creation Required"
+
+    condition: "${inputs.createPR} == true"
+
+    onTrue: create_pull_request
+    onFalse: complete
+
+  # Node 13: Create Pull Request
+  - id: create_pull_request
+    type: Tool
+    name: "Create Pull Request"
+    tool: "@github/create_pr"
+
+    inputs:
+      title: "feat: ${inputs.featureDescription}"
+      body: |
+        ## Summary
+        ${nodes.plan.outputs.plan.summary}
+
+        ## Changes
+        ${nodes.code_implementation.outputs.changes.summary}
+
+        ## Tests
+        ${nodes.generate_tests.outputs.testResults.summary}
+
+        ## Review
+        ${nodes.code_review.outputs.recommendation}
+
+        ---
+        🤖 Generated with Q Flow
+      branch: "feature/${flow.runId}"
+      base: "${inputs.branch}"
+
+    params:
+      draft: false
+      assignReviewers: true
+
+    outputs:
+      - prUrl
+      - prNumber
+
+    requiresApproval: true
+
+    timeout: 30000
+
+    onSuccess: complete
+    onFailure: complete
+
+  # Node 14: Completion
+  - id: complete
+    type: Complete
+    name: "Flow Complete"
+
+    outputs:
+      summary: |
+        Feature development completed successfully!
+
+        Implementation: ${nodes.code_implementation.outputs.filesModified.length} files modified
+        Tests: ${nodes.generate_tests.outputs.testResults.passed}/${nodes.generate_tests.outputs.testResults.total} passed
+        Coverage: ${nodes.generate_tests.outputs.coverage.statements}%
+        Review: ${nodes.code_review.outputs.recommendation}
+        PR: ${nodes.create_pull_request.outputs.prUrl}
+
+# Flow execution settings
+execution:
+  mode: sequential  # sequential or parallel where possible
+  parallelization:
+    maxConcurrent: 3
+
+  errorHandling:
+    strategy: halt  # halt, continue, retry
+    notifyOnFailure: true
+
+  artifacts:
+    save: true
+    compression: true
+    retention: "30d"
+
+  memory:
+    persist: true
+    namespace: "feature-development"
+
+  monitoring:
+    streaming: true
+    saveMetrics: true

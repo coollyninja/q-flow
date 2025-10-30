@@ -1,0 +1,291 @@
+{
+  "$schema": "https://modelcontextprotocol.io/schema/config.json",
+  "mcpServers": {
+    "git": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-git"],
+      "env": {},
+      "description": "Git version control operations",
+      "scope": "workspace",
+      "tools": [
+        "git_status",
+        "git_diff",
+        "git_log",
+        "git_show",
+        "git_add",
+        "git_commit",
+        "git_push",
+        "git_pull",
+        "git_branch",
+        "git_checkout"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": true
+    },
+
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "${WORKSPACE_ROOT}"],
+      "env": {},
+      "description": "File system operations with path restrictions",
+      "scope": "workspace",
+      "tools": [
+        "read_file",
+        "write_file",
+        "list_directory",
+        "create_directory",
+        "delete_file",
+        "move_file",
+        "search_files"
+      ],
+      "pathRestrictions": {
+        "allowed": [
+          "${WORKSPACE_ROOT}/src/**",
+          "${WORKSPACE_ROOT}/tests/**",
+          "${WORKSPACE_ROOT}/docs/**"
+        ],
+        "denied": [
+          "${WORKSPACE_ROOT}/.env",
+          "${WORKSPACE_ROOT}/.env.*",
+          "${WORKSPACE_ROOT}/secrets/**",
+          "${WORKSPACE_ROOT}/node_modules/**"
+        ]
+      },
+      "trustLevel": "workspace",
+      "autoStart": true
+    },
+
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": {
+        "GITHUB_TOKEN": "${GITHUB_TOKEN}"
+      },
+      "description": "GitHub API integration for PRs, issues, and comments",
+      "scope": "global",
+      "tools": [
+        "create_pr",
+        "comment_pr",
+        "update_pr",
+        "list_prs",
+        "get_pr",
+        "create_issue",
+        "comment_issue",
+        "list_issues",
+        "get_issue"
+      ],
+      "trustLevel": "trusted",
+      "autoStart": false,
+      "requiresAuth": true
+    },
+
+    "search": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-search", "${WORKSPACE_ROOT}"],
+      "env": {},
+      "description": "Code search and semantic search capabilities",
+      "scope": "workspace",
+      "tools": [
+        "code_search",
+        "semantic_search",
+        "find_references",
+        "find_definitions"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": true
+    },
+
+    "testing": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/testing-server.js"],
+      "env": {
+        "NODE_ENV": "test"
+      },
+      "description": "Test execution, coverage, and debugging",
+      "scope": "workspace",
+      "tools": [
+        "run_tests",
+        "run_test_file",
+        "debug_test",
+        "coverage_report",
+        "test_watch"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false,
+      "timeout": 300000
+    },
+
+    "lint": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/lint-server.js"],
+      "env": {},
+      "description": "Linting and code quality checks",
+      "scope": "workspace",
+      "tools": [
+        "run_linter",
+        "run_linter_on_file",
+        "auto_fix",
+        "get_lint_config"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false
+    },
+
+    "format": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/format-server.js"],
+      "env": {},
+      "description": "Code formatting with Prettier, Black, etc.",
+      "scope": "workspace",
+      "tools": [
+        "run_formatter",
+        "format_file",
+        "check_formatting"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false
+    },
+
+    "documentation": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/doc-server.js"],
+      "env": {},
+      "description": "Documentation generation and maintenance",
+      "scope": "workspace",
+      "tools": [
+        "extract_comments",
+        "generate_api_docs",
+        "create_diagram",
+        "validate_docs"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false
+    },
+
+    "security": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/security-server.js"],
+      "env": {},
+      "description": "Security scanning and vulnerability detection",
+      "scope": "workspace",
+      "tools": [
+        "security_scan",
+        "dependency_check",
+        "secret_scan",
+        "vulnerability_report"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false
+    },
+
+    "review": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/review-server.js"],
+      "env": {},
+      "description": "Automated code review and static analysis",
+      "scope": "workspace",
+      "tools": [
+        "static_analysis",
+        "complexity_analysis",
+        "duplicate_detection",
+        "best_practices_check"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": false
+    },
+
+    "memory": {
+      "command": "node",
+      "args": ["${WORKSPACE_ROOT}/.qflow/mcp-servers/memory-server.js"],
+      "env": {
+        "MEMORY_BACKEND": "postgres",
+        "MEMORY_DB_URL": "${QFLOW_DB_URL}"
+      },
+      "description": "Project memory and context storage",
+      "scope": "workspace",
+      "tools": [
+        "read_context",
+        "write_context",
+        "search_memory",
+        "list_namespaces"
+      ],
+      "trustLevel": "workspace",
+      "autoStart": true
+    },
+
+    "http": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-fetch"],
+      "env": {},
+      "description": "HTTP requests and web API calls",
+      "scope": "global",
+      "tools": [
+        "fetch",
+        "post",
+        "put",
+        "delete"
+      ],
+      "allowedDomains": [
+        "api.github.com",
+        "raw.githubusercontent.com"
+      ],
+      "trustLevel": "trusted",
+      "autoStart": false
+    },
+
+    "aws": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-aws"],
+      "env": {
+        "AWS_PROFILE": "${AWS_PROFILE}",
+        "AWS_REGION": "${AWS_REGION:-us-east-1}"
+      },
+      "description": "AWS SDK integration",
+      "scope": "global",
+      "tools": [
+        "s3_list",
+        "s3_get",
+        "s3_put",
+        "lambda_invoke",
+        "dynamodb_query"
+      ],
+      "trustLevel": "trusted",
+      "autoStart": false,
+      "requiresAuth": true
+    }
+  },
+
+  "globalSettings": {
+    "trustModel": "explicit",
+    "defaultTimeout": 120000,
+    "maxConcurrentServers": 10,
+    "retryOnFailure": true,
+    "retryAttempts": 3,
+    "retryDelay": 5000
+  },
+
+  "trustPolicies": {
+    "workspace": {
+      "description": "Trusted within the workspace scope",
+      "requiresConfirmation": false,
+      "allowedInCI": true
+    },
+    "trusted": {
+      "description": "Globally trusted tools",
+      "requiresConfirmation": false,
+      "allowedInCI": true
+    },
+    "prompt": {
+      "description": "Requires user confirmation",
+      "requiresConfirmation": true,
+      "allowedInCI": false
+    }
+  },
+
+  "logging": {
+    "level": "info",
+    "destination": "${WORKSPACE_ROOT}/.qflow/logs/mcp.log",
+    "rotateSize": "10MB",
+    "keepFiles": 5
+  }
+}

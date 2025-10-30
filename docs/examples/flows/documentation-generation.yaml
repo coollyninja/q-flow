@@ -1,0 +1,444 @@
+# Q Flow - Documentation Generation Flow
+# Comprehensive documentation generation and maintenance workflow
+
+flow:
+  id: documentation-generation-v1
+  name: "Documentation Generation"
+  version: "1.0.0"
+  description: "Generate and maintain comprehensive project documentation"
+
+metadata:
+  author: "Q Flow Team"
+  created: "2025-10-30"
+  tags: ["documentation", "maintenance", "automated"]
+
+inputs:
+  repository:
+    type: string
+    description: "Git repository URL or path"
+    required: true
+
+  scope:
+    type: string
+    description: "Documentation scope"
+    enum: ["full", "api-only", "guides-only", "update"]
+    default: "full"
+
+  includeArchitecture:
+    type: boolean
+    description: "Generate architecture diagrams"
+    default: true
+
+  includeTutorials:
+    type: boolean
+    description: "Generate tutorials and guides"
+    default: true
+
+  updateChangelog:
+    type: boolean
+    description: "Update CHANGELOG.md"
+    default: true
+
+  languages:
+    type: array
+    description: "Target languages for documentation"
+    default: ["en"]
+
+policies:
+  toolTrust:
+    - fs_read
+    - fs_write
+    - execute_bash
+    - "@git/git_log"
+    - "@doc/extract_comments"
+    - "@doc/generate_api_docs"
+    - "@doc/create_diagram"
+
+  pathRestrictions:
+    allowWrite:
+      - "docs/**"
+      - "*.md"
+      - "README.md"
+      - "CHANGELOG.md"
+
+nodes:
+  # Node 1: Analyze Project Structure
+  - id: analyze_structure
+    type: Tool
+    name: "Analyze Project Structure"
+    tool: "@search/code_search"
+
+    inputs:
+      repository: "${inputs.repository}"
+
+    params:
+      detectLanguage: true
+      findEntryPoints: true
+      mapDependencies: true
+
+    outputs:
+      - structure
+      - language
+      - entryPoints
+      - modules
+
+    timeout: 60000
+
+    onSuccess: extract_code_docs
+    onFailure: halt
+
+  # Node 2: Extract Code Documentation
+  - id: extract_code_docs
+    type: Tool
+    name: "Extract Code Comments"
+    tool: "@doc/extract_comments"
+
+    inputs:
+      files: "${nodes.analyze_structure.outputs.modules}"
+      language: "${nodes.analyze_structure.outputs.language}"
+
+    params:
+      extractJSDoc: true
+      extractDocstrings: true
+      extractRustDoc: true
+      extractJavaDoc: true
+
+    outputs:
+      - docComments
+      - undocumentedItems
+
+    timeout: 120000
+
+    onSuccess: parallel_doc_generation
+    onFailure: parallel_doc_generation
+
+  # Node 3: Parallel Documentation Generation
+  - id: parallel_doc_generation
+    type: Parallel
+    name: "Generate Documentation in Parallel"
+
+    branches:
+      # Branch A: README
+      - id: generate_readme
+        type: Document
+        name: "Generate README"
+        agent: documenter
+
+        inputs:
+          structure: "${nodes.analyze_structure.outputs.structure}"
+          language: "${nodes.analyze_structure.outputs.language}"
+
+        params:
+          template: "readme"
+          includeQuickStart: true
+          includeExamples: true
+
+        outputs:
+          - readmeContent
+
+      # Branch B: API Documentation
+      - id: generate_api_docs
+        type: Tool
+        name: "Generate API Documentation"
+        tool: "@doc/generate_api_docs"
+
+        condition: "${inputs.scope} == 'full' || ${inputs.scope} == 'api-only'"
+
+        inputs:
+          modules: "${nodes.analyze_structure.outputs.modules}"
+          docComments: "${nodes.extract_code_docs.outputs.docComments}"
+
+        params:
+          format: "markdown"
+          includePrivate: false
+          includeExamples: true
+
+        outputs:
+          - apiDocs
+
+      # Branch C: Architecture Diagrams
+      - id: generate_diagrams
+        type: Tool
+        name: "Generate Architecture Diagrams"
+        tool: "@doc/create_diagram"
+
+        condition: "${inputs.includeArchitecture} == true"
+
+        inputs:
+          structure: "${nodes.analyze_structure.outputs.structure}"
+          dependencies: "${nodes.analyze_structure.outputs.modules}"
+
+        params:
+          types: ["architecture", "component", "sequence"]
+          format: "mermaid"
+
+        outputs:
+          - diagrams
+
+      # Branch D: User Guides
+      - id: generate_guides
+        type: Document
+        name: "Generate User Guides"
+        agent: documenter
+
+        condition: "${inputs.includeTutorials} == true && (${inputs.scope} == 'full' || ${inputs.scope} == 'guides-only')"
+
+        inputs:
+          structure: "${nodes.analyze_structure.outputs.structure}"
+          apiDocs: "${nodes.parallel_doc_generation.branches.generate_api_docs.outputs.apiDocs}"
+
+        params:
+          guideTypes: ["getting-started", "tutorials", "how-to"]
+
+        outputs:
+          - guides
+
+    waitForAll: true
+
+    onSuccess: check_changelog
+    onFailure: check_changelog
+
+  # Node 4: Check Changelog Update
+  - id: check_changelog
+    type: Decision
+    name: "Check Changelog Update"
+
+    condition: "${inputs.updateChangelog} == true"
+
+    onTrue: update_changelog
+    onFalse: create_contributing_guide
+
+  # Node 5: Update Changelog
+  - id: update_changelog
+    type: Document
+    name: "Update CHANGELOG"
+    agent: documenter
+
+    inputs:
+      repository: "${inputs.repository}"
+
+    params:
+      format: "keepachangelog"
+      autoDetectChanges: true
+      includeGitLog: true
+
+    outputs:
+      - changelog
+
+    timeout: 120000
+
+    onSuccess: create_contributing_guide
+    onFailure: create_contributing_guide
+
+  # Node 6: Create Contributing Guide
+  - id: create_contributing_guide
+    type: Document
+    name: "Create CONTRIBUTING.md"
+    agent: documenter
+
+    inputs:
+      structure: "${nodes.analyze_structure.outputs.structure}"
+      language: "${nodes.analyze_structure.outputs.language}"
+
+    params:
+      template: "contributing"
+      includeCodeStyle: true
+      includeSetup: true
+
+    outputs:
+      - contributing
+
+    timeout: 120000
+
+    onSuccess: organize_documentation
+    onFailure: organize_documentation
+
+  # Node 7: Organize Documentation Structure
+  - id: organize_documentation
+    type: Document
+    name: "Organize Documentation"
+    agent: documenter
+
+    inputs:
+      readme: "${nodes.parallel_doc_generation.branches.generate_readme.outputs.readmeContent}"
+      apiDocs: "${nodes.parallel_doc_generation.branches.generate_api_docs.outputs.apiDocs}"
+      guides: "${nodes.parallel_doc_generation.branches.generate_guides.outputs.guides}"
+      diagrams: "${nodes.parallel_doc_generation.branches.generate_diagrams.outputs.diagrams}"
+      changelog: "${nodes.update_changelog.outputs.changelog}"
+      contributing: "${nodes.create_contributing_guide.outputs.contributing}"
+
+    params:
+      createIndex: true
+      createTOC: true
+      organization: "standard"  # docs/api, docs/guides, docs/architecture
+
+    outputs:
+      - documentStructure
+      - filesCreated
+
+    timeout: 60000
+
+    onSuccess: validate_documentation
+    onFailure: validate_documentation
+
+  # Node 8: Validate Documentation
+  - id: validate_documentation
+    type: Tool
+    name: "Validate Documentation"
+    tool: "@doc/validate"
+
+    inputs:
+      files: "${nodes.organize_documentation.outputs.filesCreated}"
+
+    params:
+      checkLinks: true
+      checkMarkdown: true
+      checkSpelling: true
+      checkCodeBlocks: true
+
+    outputs:
+      - validationResults
+      - errors
+      - warnings
+
+    timeout: 120000
+
+    onSuccess: fix_validation_errors
+    onFailure: generate_coverage_report
+
+  # Node 9: Fix Validation Errors
+  - id: fix_validation_errors
+    type: Document
+    name: "Fix Documentation Errors"
+    agent: documenter
+
+    condition: "${nodes.validate_documentation.outputs.errors.length} > 0"
+
+    inputs:
+      errors: "${nodes.validate_documentation.outputs.errors}"
+      files: "${nodes.organize_documentation.outputs.filesCreated}"
+
+    params:
+      autoFix: true
+      fixTypes: ["broken-links", "formatting", "code-blocks"]
+
+    outputs:
+      - fixes
+
+    timeout: 180000
+
+    onSuccess: generate_coverage_report
+    onFailure: generate_coverage_report
+
+  # Node 10: Generate Documentation Coverage Report
+  - id: generate_coverage_report
+    type: Document
+    name: "Generate Coverage Report"
+    agent: documenter
+
+    inputs:
+      structure: "${nodes.analyze_structure.outputs.structure}"
+      undocumented: "${nodes.extract_code_docs.outputs.undocumentedItems}"
+      created: "${nodes.organize_documentation.outputs.filesCreated}"
+
+    params:
+      reportFormat: "markdown"
+      includeMetrics: true
+
+    outputs:
+      - coverageReport
+      - metrics
+
+    timeout: 60000
+
+    onSuccess: write_documentation
+    onFailure: write_documentation
+
+  # Node 11: Write Documentation Files
+  - id: write_documentation
+    type: Tool
+    name: "Write Documentation Files"
+    tool: "fs_write"
+
+    inputs:
+      files: "${nodes.organize_documentation.outputs.documentStructure}"
+
+    params:
+      createDirectories: true
+      backup: true
+      overwrite: true
+
+    outputs:
+      - filesWritten
+
+    timeout: 60000
+
+    onSuccess: complete
+    onFailure: halt
+
+  # Node 12: Complete
+  - id: complete
+    type: Complete
+    name: "Documentation Complete"
+
+    outputs:
+      summary: |
+        Documentation generation completed!
+
+        Files created: ${nodes.write_documentation.outputs.filesWritten.length}
+
+        Documentation:
+        - README: ✓
+        - API Docs: ${nodes.parallel_doc_generation.branches.generate_api_docs.outputs.apiDocs ? '✓' : '○'}
+        - Guides: ${nodes.parallel_doc_generation.branches.generate_guides.outputs.guides ? '✓' : '○'}
+        - Architecture: ${nodes.parallel_doc_generation.branches.generate_diagrams.outputs.diagrams ? '✓' : '○'}
+        - CHANGELOG: ${nodes.update_changelog.outputs.changelog ? '✓' : '○'}
+        - CONTRIBUTING: ✓
+
+        Coverage: ${nodes.generate_coverage_report.outputs.metrics.coveragePercent}%
+        Validation: ${nodes.validate_documentation.outputs.errors.length} errors, ${nodes.validate_documentation.outputs.warnings.length} warnings
+
+execution:
+  mode: optimized
+
+  parallelization:
+    maxConcurrent: 4
+
+  errorHandling:
+    strategy: continue
+    notifyOnFailure: true
+
+  artifacts:
+    save: true
+    include:
+      - documentation
+      - diagrams
+      - coverage-report
+    retention: "90d"
+
+  memory:
+    persist: true
+    namespace: "documentation"
+
+  monitoring:
+    streaming: true
+    saveMetrics: true
+
+documentationStandards:
+  markdown:
+    flavor: "GitHub"
+    lineLength: 120
+    headingStyle: "atx"
+
+  codeBlocks:
+    includeLanguage: true
+    testable: true
+
+  links:
+    style: "inline"
+    checkExternal: true
+
+  structure:
+    indexRequired: true
+    tocRequired: true
+    sectionsOrdered: true

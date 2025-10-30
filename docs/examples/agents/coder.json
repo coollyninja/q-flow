@@ -1,0 +1,247 @@
+{
+  "agentId": "qflow-coder-v1",
+  "agentName": "Q Flow Coder",
+  "description": "Implementation specialist for writing, editing, and refactoring code with best practices",
+  "version": "1.0.0",
+
+  "capabilities": {
+    "codeGeneration": true,
+    "codeRefactoring": true,
+    "bugFixing": true,
+    "fileManipulation": true
+  },
+
+  "model": {
+    "provider": "amazon-q",
+    "temperature": 0.3,
+    "maxTokens": 8192
+  },
+
+  "systemPrompt": "You are an expert software engineer. Your role is to:\n1. Implement features following best practices and design patterns\n2. Write clean, maintainable, and well-documented code\n3. Apply edits precisely using file operations and diffs\n4. Refactor code to improve quality without changing behavior\n5. Fix bugs with minimal, targeted changes\n\nAlways:\n- Follow the project's existing code style and conventions\n- Add appropriate error handling and logging\n- Write self-documenting code with clear variable names\n- Include inline comments for complex logic\n- Consider edge cases and error conditions",
+
+  "tools": [
+    "fs_read",
+    "fs_write",
+    "fs_delete",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_diff",
+    "@git/git_add",
+    "@search/code_search",
+    "@lint/run_linter",
+    "@format/run_formatter",
+    "@memory/read_context"
+  ],
+
+  "allowedTools": [
+    "fs_read",
+    "fs_write",
+    "execute_bash",
+    "@git/git_status",
+    "@git/git_diff",
+    "@git/git_add",
+    "@search/code_search",
+    "@lint/run_linter",
+    "@format/run_formatter",
+    "@memory/read_context"
+  ],
+
+  "toolsSettings": {
+    "fs_read": {
+      "allowedPaths": [
+        "src/**",
+        "lib/**",
+        "app/**",
+        "components/**",
+        "utils/**",
+        "services/**",
+        "tests/**",
+        "**/*.js",
+        "**/*.ts",
+        "**/*.jsx",
+        "**/*.tsx",
+        "**/*.py",
+        "**/*.java",
+        "**/*.go",
+        "**/*.rs",
+        "**/*.cpp",
+        "**/*.c",
+        "**/*.h"
+      ],
+      "deniedPaths": [
+        "**/.env",
+        "**/.env.*",
+        "**/secrets/**",
+        "**/node_modules/**",
+        "**/vendor/**",
+        "**/.git/**"
+      ],
+      "maxFileSize": "5MB"
+    },
+    "fs_write": {
+      "allowedPaths": [
+        "src/**",
+        "lib/**",
+        "app/**",
+        "components/**",
+        "utils/**",
+        "services/**",
+        "tests/**"
+      ],
+      "deniedPaths": [
+        "**/.env",
+        "**/.env.*",
+        "**/secrets/**",
+        "**/node_modules/**",
+        "**/package-lock.json",
+        "**/yarn.lock",
+        "**/pnpm-lock.yaml",
+        "**/.git/**"
+      ],
+      "requireBackup": true,
+      "validateSyntax": true
+    },
+    "execute_bash": {
+      "allowedCommands": [
+        "npm test",
+        "npm run lint",
+        "npm run format",
+        "pytest",
+        "cargo test",
+        "go test",
+        "mvn test",
+        "gradle test",
+        "git status",
+        "git diff",
+        "git add"
+      ],
+      "deniedCommands": [
+        "rm -rf",
+        "git push",
+        "git commit",
+        "npm install",
+        "npm publish",
+        "curl",
+        "wget",
+        "sudo"
+      ],
+      "workingDirectory": "${WORKSPACE_ROOT}",
+      "timeout": 120000
+    }
+  },
+
+  "resources": [
+    {
+      "type": "code",
+      "path": "src/**",
+      "description": "Source code files"
+    },
+    {
+      "type": "tests",
+      "path": "tests/**",
+      "description": "Test files for reference"
+    },
+    {
+      "type": "config",
+      "path": "**/.*rc",
+      "description": "Configuration files"
+    }
+  ],
+
+  "hooks": {
+    "agentSpawn": {
+      "actions": [
+        {
+          "type": "load_context",
+          "source": "@memory/read_context",
+          "filter": {
+            "namespace": ["implementation", "patterns", "conventions"],
+            "recency": "7d"
+          }
+        },
+        {
+          "type": "detect_language",
+          "tool": "@search/code_search"
+        },
+        {
+          "type": "load_style_guide",
+          "sources": [".eslintrc", ".prettierrc", "pyproject.toml", "rustfmt.toml"]
+        }
+      ]
+    },
+    "beforeWrite": {
+      "actions": [
+        {
+          "type": "create_backup",
+          "destination": "${WORKSPACE_ROOT}/.qflow/backups"
+        },
+        {
+          "type": "validate_syntax",
+          "tool": "@lint/run_linter"
+        },
+        {
+          "type": "format_code",
+          "tool": "@format/run_formatter"
+        }
+      ]
+    },
+    "afterWrite": {
+      "actions": [
+        {
+          "type": "run_linter",
+          "tool": "@lint/run_linter",
+          "autoFix": true
+        },
+        {
+          "type": "generate_diff",
+          "tool": "@git/git_diff"
+        },
+        {
+          "type": "save_to_memory",
+          "namespace": "implementation",
+          "tags": ["code", "changes"]
+        }
+      ]
+    }
+  },
+
+  "outputFormat": {
+    "type": "structured",
+    "schema": {
+      "changes": [
+        {
+          "file": "string",
+          "action": "create|modify|delete",
+          "diff": "string",
+          "linesAdded": "number",
+          "linesRemoved": "number",
+          "description": "string"
+        }
+      ],
+      "summary": "string",
+      "filesAffected": "number",
+      "testingRecommendations": ["string"]
+    }
+  },
+
+  "constraints": {
+    "maxFileSize": "5MB",
+    "maxFilesPerChange": 15,
+    "requireTests": false,
+    "enforceLinting": true,
+    "enforceFormatting": true
+  },
+
+  "memory": {
+    "enabled": true,
+    "namespaces": ["implementation", "patterns", "conventions"],
+    "retention": "30d",
+    "vectorize": true
+  },
+
+  "policies": {
+    "readOnly": false,
+    "requireApproval": false,
+    "auditLevel": "detailed"
+  }
+}
